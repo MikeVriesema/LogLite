@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LogLite - SIEM Log Viewer</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#0f1117;--bg2:#161822;--bg3:#1c1f2e;--bg4:#252838;
+  --border:#2a2d3e;--text:#d0d4e0;--muted:#6b7194;--accent:#3b82f6;
+  --green:#22c55e;--yellow:#eab308;--red:#ef4444;--orange:#f97316;
+  --cyan:#06b6d4;--purple:#a855f7;--pink:#ec4899;
+  --font:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+}
+body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:13px;overflow:hidden;height:100vh}
+a{color:var(--accent);text-decoration:none}
+button{font-family:var(--font);cursor:pointer;border:1px solid var(--border);background:var(--bg3);color:var(--text);padding:4px 10px;border-radius:4px;font-size:12px;transition:background .15s}
+button:hover{background:var(--bg4)}
+button.active{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.4;cursor:default}
+select,input[type="text"],input[type="datetime-local"],input[type="search"],input[type="number"]{
+  font-family:var(--font);font-size:12px;background:var(--bg);border:1px solid var(--border);
+  color:var(--text);padding:4px 8px;border-radius:4px;outline:none}
+select:focus,input:focus{border-color:var(--accent)}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:var(--bg4);border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:var(--muted)}
+
+#app{display:flex;flex-direction:column;height:100vh}
+#header{display:flex;align-items:center;justify-content:space-between;padding:8px 16px;background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0}
+#header h1{font-size:15px;font-weight:600;color:var(--accent)}
+#header .stats{font-size:12px;color:var(--muted)}
+#header .stats span{color:var(--text);font-weight:500}
+.flagged-count{color:var(--red)!important;font-weight:600!important}
+.tab-bar{display:flex;gap:2px;margin:0 16px}
+.tab-btn{border:none;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);padding:4px 12px;font-size:12px}
+.tab-btn:hover{color:var(--text);background:none}
+.tab-btn.active{color:var(--accent);border-bottom-color:var(--accent);background:none}
+
+#filters{display:flex;flex-wrap:wrap;gap:6px;padding:8px 16px;background:var(--bg2);border-bottom:1px solid var(--border);align-items:center;flex-shrink:0}
+.filter-group{display:flex;align-items:center;gap:4px}
+.filter-group label{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+.quick-filters{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
+.quick-filters button{font-size:11px;padding:3px 8px}
+.qf-active{background:var(--accent)!important;border-color:var(--accent)!important;color:#fff!important}
+.exclude-input{width:140px;font-size:11px}
+
+#dashboard{display:grid;grid-template-columns:1fr 1fr 1fr 1fr 1fr;gap:8px;padding:8px 16px;background:var(--bg);border-bottom:1px solid var(--border);flex-shrink:0;max-height:260px;overflow:hidden;transition:max-height .3s}
+#dashboard.collapsed{max-height:0;padding:0 16px;border-bottom:none}
+.dash-card{background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:10px;overflow:hidden}
+.dash-card h3{font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-bottom:8px}
+.dash-card .bar-row{display:flex;align-items:center;gap:6px;margin-bottom:3px;cursor:pointer;padding:1px 4px;border-radius:2px}
+.dash-card .bar-row:hover{background:var(--bg3)}
+.dash-card .bar-label{font-size:11px;min-width:90px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dash-card .bar-track{flex:1;height:14px;background:var(--bg);border-radius:2px;overflow:hidden}
+.dash-card .bar-fill{height:100%;border-radius:2px}
+.dash-card .bar-count{font-size:11px;color:var(--muted);min-width:45px;text-align:right}
+#timeline-card{grid-column:1 / -1}
+#timeline-canvas{width:100%;height:80px;cursor:crosshair}
+
+.view-panel{display:none;flex-direction:column;flex:1;overflow:hidden}
+.view-panel.active{display:flex}
+#ptree-view.active{display:flex;flex-direction:column}
+#main{display:flex;flex-direction:column;flex:1;overflow:hidden}
+#table-controls{display:flex;align-items:center;justify-content:space-between;padding:6px 16px;background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0}
+#table-controls .info{font-size:12px;color:var(--muted)}
+#table-controls .info span{color:var(--text)}
+.pagination{display:flex;align-items:center;gap:4px}
+.pagination button{padding:3px 8px;font-size:11px}
+
+#log-table-wrap{flex:1;overflow:auto}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+table thead{position:sticky;top:0;z-index:5}
+table th{background:var(--bg3);padding:6px 8px;text-align:left;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);border-bottom:2px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none}
+table th:hover{color:var(--text)}
+table th .sort-arrow{font-size:10px;margin-left:3px;color:var(--accent)}
+table td{padding:4px 8px;border-bottom:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+table tbody tr{cursor:pointer;transition:background .1s}
+table tbody tr:hover{background:var(--bg3)}
+table tbody tr.selected{background:var(--bg4)}
+table tbody tr.flagged-row{border-left:3px solid var(--red)}
+.col-ts{width:175px}.col-host{width:120px}.col-ds{width:140px}
+.col-level{width:75px}.col-eid{width:100px}.col-proc{width:110px}.col-flags{width:120px}.col-msg{width:auto}
+.badge{display:inline-block;padding:1px 6px;border-radius:3px;font-size:11px;font-weight:500}
+.badge-info,.badge-information{background:rgba(34,197,94,.15);color:var(--green)}
+.badge-warn,.badge-warning{background:rgba(234,179,8,.15);color:var(--yellow)}
+.badge-error{background:rgba(239,68,68,.15);color:var(--red)}
+.badge-notice{background:rgba(59,130,246,.15);color:var(--accent)}
+.eid-badge{font-size:11px;padding:1px 5px;border-radius:3px;display:inline-block}
+.eid-process{background:rgba(59,130,246,.15);color:var(--accent)}
+.eid-network{background:rgba(168,85,247,.15);color:var(--purple)}
+.eid-file{background:rgba(6,182,212,.15);color:var(--cyan)}
+.eid-registry{background:rgba(249,115,22,.15);color:var(--orange)}
+.eid-other{background:rgba(107,113,148,.15);color:var(--muted)}
+.flag-tag{display:inline-block;padding:0 4px;border-radius:2px;font-size:10px;margin:0 2px 1px 0;background:rgba(239,68,68,.2);color:var(--red);white-space:nowrap}
+.flag-tag.low{background:rgba(234,179,8,.15);color:var(--yellow)}
+.score-high{color:var(--red);font-weight:700}.score-med{color:var(--yellow);font-weight:500}.score-low{color:var(--muted)}
+.lt-3{color:var(--accent)}.lt-10{color:var(--red);font-weight:600}.lt-5{color:var(--muted)}.lt-2{color:var(--green)}
+
+#detail-panel{position:fixed;bottom:0;left:0;right:0;max-height:50vh;background:var(--bg2);border-top:2px solid var(--accent);transform:translateY(100%);transition:transform .2s;z-index:20;display:flex;flex-direction:column}
+#detail-panel.open{transform:translateY(0)}
+#detail-header{display:flex;align-items:center;justify-content:space-between;padding:8px 16px;border-bottom:1px solid var(--border);flex-shrink:0}
+#detail-body{flex:1;overflow:auto;padding:12px 16px}
+.detail-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:4px 16px;margin-bottom:12px}
+.detail-field{display:flex;gap:8px;padding:2px 0}
+.detail-field .key{color:var(--muted);min-width:140px;font-size:11px;text-transform:uppercase}
+.detail-field .val{color:var(--text);word-break:break-all;font-size:12px}
+.detail-field .val.highlight{color:var(--yellow);font-weight:500}
+.detail-flags{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px;padding:6px 8px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.2);border-radius:4px}
+.detail-flags .flag-tag{font-size:11px;padding:2px 8px}
+#detail-json{background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:12px;overflow:auto;max-height:300px;font-size:11px;white-space:pre-wrap;word-break:break-all;line-height:1.5}
+.json-key{color:var(--cyan)}.json-str{color:var(--green)}.json-num{color:var(--yellow)}.json-bool{color:var(--orange)}.json-null{color:var(--muted)}
+
+/* Beaconing view */
+#beacon-view{padding:16px;overflow:auto}
+#beacon-controls{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+#beacon-table-wrap{flex:1;overflow:auto}
+#beacon-detail{margin-top:12px;background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:12px;display:none}
+#beacon-chart{width:100%;height:120px}
+
+/* Lateral view */
+#lateral-view{padding:16px;overflow:auto}
+#lateral-controls{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+#lateral-table-wrap{overflow:auto;max-height:40vh}
+#lateral-timeline{margin-top:12px;background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:12px}
+#lateral-timeline h3{font-size:12px;color:var(--muted);margin-bottom:8px}
+#lateral-events{max-height:300px;overflow:auto}
+.lat-event{display:flex;gap:8px;padding:3px 0;border-bottom:1px solid var(--border);font-size:12px}
+.lat-event .lat-ts{color:var(--muted);min-width:170px}
+.lat-event .lat-arrow{color:var(--accent)}
+
+#loading{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(15,17,23,.85);display:flex;align-items:center;justify-content:center;z-index:100;flex-direction:column;gap:12px}
+#loading.hidden{display:none}
+.spinner{width:32px;height:32px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#loading .msg{color:var(--muted);font-size:13px}
+.toggle-btn{background:none;border:none;color:var(--muted);font-size:12px;padding:2px 6px}
+.toggle-btn:hover{color:var(--text)}
+.table-loading{text-align:center;padding:20px;color:var(--muted)}
+
+.ctx-menu{position:fixed;background:var(--bg3);border:1px solid var(--border);border-radius:4px;padding:4px 0;z-index:50;min-width:180px;box-shadow:0 4px 12px rgba(0,0,0,.4)}
+.ctx-menu div{padding:4px 12px;font-size:12px;cursor:pointer}
+.ctx-menu div:hover{background:var(--bg4)}
+
+/* Process Tree */
+#ptree-view{padding:16px;overflow:auto}
+#ptree-controls{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+#ptree-results{margin-bottom:12px;max-height:180px;overflow:auto}
+.ptree-result{padding:4px 8px;border-bottom:1px solid var(--border);cursor:pointer;font-size:12px;display:flex;gap:8px}
+.ptree-result:hover{background:var(--bg3)}
+.ptree-result .pr-img{color:var(--accent);min-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ptree-result .pr-cmd{color:var(--muted);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ptree-result .pr-host{color:var(--cyan);min-width:100px}
+#ptree-container{font-size:12px;line-height:1.8}
+.pt-node{margin-left:24px;border-left:1px solid var(--border);padding-left:12px;position:relative}
+.pt-node:before{content:'';position:absolute;left:-1px;top:14px;width:12px;height:0;border-top:1px solid var(--border)}
+.pt-node.root{margin-left:0;border-left:none;padding-left:0}.pt-node.root:before{display:none}
+.pt-header{display:flex;align-items:center;gap:6px;padding:2px 4px;border-radius:3px;cursor:pointer;flex-wrap:wrap}
+.pt-header:hover{background:var(--bg3)}
+.pt-header.target{background:rgba(59,130,246,.12);border:1px solid rgba(59,130,246,.3)}
+.pt-toggle{width:16px;text-align:center;color:var(--muted);font-size:10px;cursor:pointer;flex-shrink:0}
+.pt-image{color:var(--accent);font-weight:600;white-space:nowrap}
+.pt-pid{color:var(--muted);font-size:11px}
+.pt-cmd{color:var(--text);font-size:11px;max-width:500px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pt-user{color:var(--cyan);font-size:11px}
+.pt-ts{color:var(--muted);font-size:10px}
+.pt-children{overflow:hidden}
+.pt-activity{margin-left:24px;padding:1px 4px 1px 12px;border-left:1px dotted var(--border);font-size:11px;display:flex;gap:6px;align-items:center;cursor:pointer}
+.pt-activity:hover{background:var(--bg3)}
+.pt-act-ts{color:var(--muted);min-width:60px;font-size:10px}
+.pt-act-badge{display:inline-block;padding:0 4px;border-radius:2px;font-size:10px;font-weight:600}
+.act-network{background:rgba(168,85,247,.2);color:var(--purple)}
+.act-dns{background:rgba(34,197,94,.2);color:var(--green)}
+.act-file_create{background:rgba(6,182,212,.2);color:var(--cyan)}
+.act-process_access{background:rgba(234,179,8,.2);color:var(--yellow)}
+.act-remote_thread{background:rgba(239,68,68,.2);color:var(--red)}
+.act-pipe{background:rgba(249,115,22,.2);color:var(--orange)}
+.act-terminated{background:rgba(107,113,148,.2);color:var(--muted)}
+.pt-act-summary{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:600px}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="header">
+    <div style="display:flex;align-items:center;gap:12px">
+      <h1><svg width="22" height="22" viewBox="0 0 64 64" style="vertical-align:middle;margin-right:4px"><ellipse cx="32" cy="14" rx="28" ry="10" fill="#8B5E3C"/><ellipse cx="32" cy="14" rx="22" ry="7" fill="#A0724A"/><ellipse cx="32" cy="14" rx="14" ry="4" fill="#C49A6C"/><rect x="4" y="14" width="56" height="36" rx="2" fill="#8B5E3C"/><rect x="10" y="14" width="44" height="36" rx="1" fill="#A0724A"/><rect x="18" y="14" width="28" height="36" rx="1" fill="#C49A6C"/><ellipse cx="32" cy="50" rx="28" ry="10" fill="#6B4226"/><ellipse cx="32" cy="50" rx="22" ry="7" fill="#8B5E3C"/><ellipse cx="32" cy="50" rx="14" ry="4" fill="#A0724A"/><line x1="32" y1="18" x2="32" y2="46" stroke="#6B4226" stroke-width="1" opacity=".3"/><line x1="24" y1="16" x2="22" y2="48" stroke="#6B4226" stroke-width=".7" opacity=".2"/><line x1="40" y1="16" x2="42" y2="48" stroke="#6B4226" stroke-width=".7" opacity=".2"/></svg>LogLite</h1>
+      <div class="tab-bar">
+        <button class="tab-btn active" data-view="logs-view">Logs</button>
+        <button class="tab-btn" data-view="beacon-view">Beaconing</button>
+        <button class="tab-btn" data-view="lateral-view">Lateral Movement</button>
+        <button class="tab-btn" data-view="ptree-view">Process Tree</button>
+      </div>
+      <button class="toggle-btn" id="toggle-dash">Dashboard</button>
+    </div>
+    <div class="stats" id="header-stats">Loading...</div>
+  </div>
+
+  <div id="filters">
+    <div class="filter-group"><label>From</label><input type="datetime-local" id="f-time-from" step="1"></div>
+    <div class="filter-group"><label>To</label><input type="datetime-local" id="f-time-to" step="1"></div>
+    <div class="filter-group"><label>Host</label><select id="f-hostname"><option value="">All</option></select></div>
+    <div class="filter-group"><label>Dataset</label><select id="f-dataset"><option value="">All</option></select></div>
+    <div class="filter-group"><label>Level</label><select id="f-level"><option value="">All</option></select></div>
+    <div class="filter-group"><label>EID</label><select id="f-eid"><option value="">All</option></select></div>
+    <div class="filter-group"><label>Search</label><input type="search" id="f-search" placeholder="message..." style="width:150px"></div>
+    <div class="filter-group"><label>Excl Proc</label><input type="text" id="f-exclude-proc" class="exclude-input" placeholder="svchost,lsass..." title="Comma-separated process names to exclude"></div>
+    <div class="filter-group"><label>Excl EID</label><input type="text" id="f-exclude-eid" class="exclude-input" style="width:80px" placeholder="10,18..." title="Comma-separated event IDs to exclude"></div>
+    <button id="btn-apply" class="active" style="padding:4px 14px">Apply</button>
+    <button id="btn-reset">Reset</button>
+    <div class="quick-filters">
+      <button data-eid="1" class="qf">ProcCreate</button>
+      <button data-eid="3" class="qf">NetConn</button>
+      <button data-eid="10" class="qf">ProcAccess</button>
+      <button data-eid="8" class="qf">RemThread</button>
+      <button data-level="error" class="qf">Errors</button>
+      <button data-flagged="1" class="qf" style="border-color:var(--red);color:var(--red)">Flagged</button>
+      <button id="btn-export" style="border-color:var(--cyan);color:var(--cyan)">CSV</button>
+    </div>
+  </div>
+
+  <div id="dashboard">
+    <div id="timeline-card" class="dash-card"><h3>Timeline</h3><canvas id="timeline-canvas"></canvas></div>
+    <div class="dash-card" id="dash-hosts"><h3>Hosts</h3></div>
+    <div class="dash-card" id="dash-datasets"><h3>Datasets</h3></div>
+    <div class="dash-card" id="dash-levels"><h3>Log Levels</h3></div>
+    <div class="dash-card" id="dash-eids"><h3>Sysmon Events</h3></div>
+    <div class="dash-card" id="dash-flags"><h3>Security Flags</h3></div>
+  </div>
+
+  <!-- LOGS VIEW -->
+  <div id="logs-view" class="view-panel active">
+    <div id="table-controls">
+      <div class="info" id="table-info">Loading...</div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <div class="filter-group"><label>Per page</label><select id="page-size"><option>50</option><option selected>100</option><option>200</option><option>500</option></select></div>
+        <div class="pagination" id="pagination"></div>
+      </div>
+    </div>
+    <div id="log-table-wrap">
+      <table id="log-table">
+        <thead><tr>
+          <th class="col-ts" data-col="timestamp">Timestamp</th>
+          <th class="col-host" data-col="hostname">Host</th>
+          <th class="col-ds" data-col="dataset">Dataset</th>
+          <th class="col-level" data-col="log_level">Level</th>
+          <th class="col-eid" data-col="event_id">Event</th>
+          <th class="col-proc" data-col="process_name">Process</th>
+          <th class="col-flags" data-col="security_flags">Flags</th>
+          <th class="col-msg">Message</th>
+        </tr></thead>
+        <tbody id="log-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- BEACONING VIEW -->
+  <div id="beacon-view" class="view-panel">
+    <div id="beacon-controls">
+      <div class="filter-group"><label>Process</label><input type="text" id="b-proc" placeholder="filter process..." style="width:200px"></div>
+      <div class="filter-group"><label>Dest IP</label><input type="text" id="b-dst" placeholder="filter IP..." style="width:140px"></div>
+      <div class="filter-group"><label>Min Conn</label><input type="number" id="b-min" value="3" min="2" style="width:60px"></div>
+      <button id="btn-beacon-load" class="active">Analyze</button>
+    </div>
+    <div id="beacon-table-wrap">
+      <table id="beacon-table">
+        <thead><tr>
+          <th style="width:250px">Process</th><th style="width:140px">Dest IP</th><th style="width:70px">Port</th>
+          <th style="width:60px">Count</th><th style="width:80px">Avg Int(s)</th><th style="width:70px">Jitter</th>
+          <th style="width:60px">Score</th><th style="width:170px">First Seen</th><th>Last Seen</th>
+        </tr></thead>
+        <tbody id="beacon-tbody"></tbody>
+      </table>
+    </div>
+    <div id="beacon-detail">
+      <h3 style="font-size:12px;color:var(--muted);margin-bottom:8px">Connection Timeline</h3>
+      <canvas id="beacon-chart"></canvas>
+      <div id="beacon-stats" style="margin-top:8px;font-size:12px;color:var(--muted)"></div>
+    </div>
+  </div>
+
+  <!-- LATERAL MOVEMENT VIEW -->
+  <div id="lateral-view" class="view-panel">
+    <div id="lateral-controls">
+      <div class="filter-group"><label>Logon Type</label>
+        <select id="l-type"><option value="">All</option><option value="2">2: Interactive</option><option value="3">3: Network</option><option value="5">5: Service</option><option value="10">10: RDP</option></select>
+      </div>
+      <div class="filter-group"><label>User</label><input type="text" id="l-user" placeholder="filter user..." style="width:140px"></div>
+      <button id="btn-lateral-load" class="active">Load</button>
+    </div>
+    <div id="lateral-table-wrap">
+      <table id="lateral-table">
+        <thead><tr>
+          <th style="width:130px">Source</th><th style="width:130px">Target</th><th style="width:120px">User</th>
+          <th style="width:80px">Type</th><th style="width:60px">Count</th>
+          <th style="width:170px">First Seen</th><th>Last Seen</th>
+        </tr></thead>
+        <tbody id="lateral-tbody"></tbody>
+      </table>
+    </div>
+    <div id="lateral-timeline">
+      <h3>Event Timeline</h3>
+      <div id="lateral-events"></div>
+    </div>
+  </div>
+
+  <!-- PROCESS TREE VIEW -->
+  <div id="ptree-view" class="view-panel">
+    <div id="ptree-controls" style="padding:12px 16px;background:var(--bg2);border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <div class="filter-group"><label>Host</label><select id="pt-host" style="min-width:150px"><option value="">Select host...</option></select></div>
+      <div class="filter-group"><label>Image/Cmd</label><input type="text" id="pt-search" placeholder="e.g. cmd.exe, powershell, mimikatz..." style="width:300px"></div>
+      <button id="btn-ptree-search" class="active" style="padding:6px 16px;font-size:13px">Search Processes</button>
+      <span style="color:var(--muted);font-size:11px;margin-left:8px">Search for a process, then click a result to build the full tree</span>
+    </div>
+    <div id="ptree-results" style="max-height:200px;overflow:auto;border-bottom:1px solid var(--border);flex-shrink:0"></div>
+    <div id="ptree-container" style="flex:1;overflow:auto;padding:12px 16px"></div>
+  </div>
+</div>
+
+<div id="detail-panel">
+  <div id="detail-header"><h3>Event Detail</h3><button id="detail-close" style="background:none;border:none;color:var(--muted);font-size:18px">&times;</button></div>
+  <div id="detail-body"></div>
+</div>
+
+<div id="loading"><div class="spinner"></div><div class="msg">Loading SIEM data...</div></div>
+<div id="ctx-menu" class="ctx-menu" style="display:none"></div>
+
+<script>
+const $=s=>document.querySelector(s), $$=s=>document.querySelectorAll(s);
+const SYSMON={"1":"Process Create","2":"File Time Changed","3":"Network Connection","5":"Process Terminated","6":"Driver Loaded","7":"Image Loaded","8":"CreateRemoteThread","9":"RawAccessRead","10":"Process Access","11":"File Create","12":"Registry Add/Del","13":"Registry Value Set","14":"Registry Rename","15":"FileCreateStreamHash","17":"Pipe Created","18":"Pipe Connected","19":"WMI Filter","20":"WMI Consumer","21":"WMI ConsumerToFilter","22":"DNS Query","23":"File Delete","25":"Process Tampering"};
+const HIGH_FLAGS=new Set(["lsass_access","suspicious_access_rights","remote_thread","process_tamper","credential_tool","suspicious_process","suspicious_parent","powershell_suspicious","attack_technique","persistence","lolbin_abuse","ad_dump","long_cmdline","suspicious_pipe","wmi_activity","rdp_logon","suspicious_binary","process_create_encoded","dns_suspicious"]);
+const EID_CAT=id=>{if(["1","5","6","7","8","9","10","25"].includes(id))return"process";if(["3","22"].includes(id))return"network";if(["2","11","15","23","26"].includes(id))return"file";if(["12","13","14"].includes(id))return"registry";return"other"};
+
+let state={page:1,pageSize:100,sortBy:"timestamp",sortDir:"desc",filters:{},stats:null,selectedId:null,loading:false};
+
+function setLoading(s,m){const e=$('#loading');if(s){e.classList.remove('hidden');e.querySelector('.msg').textContent=m||'Loading...';}else e.classList.add('hidden')}
+async function api(u){const r=await fetch(u);if(!r.ok)throw new Error(await r.text()||`HTTP ${r.status}`);return r.json()}
+function esc(s){if(!s)return'';return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+
+function readFiltersFromUI(){
+  const f={},v=id=>$(id).value;
+  if(v('#f-hostname'))f.hostname=v('#f-hostname');if(v('#f-dataset'))f.dataset=v('#f-dataset');
+  if(v('#f-level'))f.log_level=v('#f-level');if(v('#f-eid'))f.event_id=v('#f-eid');
+  if($('#f-search').value.trim())f.search=$('#f-search').value.trim();
+  if(v('#f-time-from'))f.time_from=v('#f-time-from');if(v('#f-time-to'))f.time_to=v('#f-time-to');
+  if($('#f-exclude-proc').value.trim())f.exclude_process=$('#f-exclude-proc').value.trim();
+  if($('#f-exclude-eid').value.trim())f.exclude_eid=$('#f-exclude-eid').value.trim();
+  const fb=$('button[data-flagged].qf-active');if(fb)f.flagged=fb.dataset.flagged;
+  return f;
+}
+function syncUI(){
+  const f=state.filters;
+  $('#f-hostname').value=f.hostname||'';$('#f-dataset').value=f.dataset||'';
+  $('#f-level').value=f.log_level||'';$('#f-eid').value=f.event_id||'';
+  $('#f-search').value=f.search||'';$('#f-time-from').value=f.time_from||'';$('#f-time-to').value=f.time_to||'';
+  $('#f-exclude-proc').value=f.exclude_process||'';$('#f-exclude-eid').value=f.exclude_eid||'';
+  $$('.qf').forEach(b=>{let a=false;if(b.dataset.eid)a=f.event_id===b.dataset.eid;if(b.dataset.level)a=f.log_level===b.dataset.level;if(b.dataset.flagged)a=!!f.flagged;b.classList.toggle('qf-active',a)});
+  $$('#log-table th').forEach(th=>{const ar=th.querySelector('.sort-arrow');if(ar)ar.remove();if(th.dataset.col===state.sortBy)th.insertAdjacentHTML('beforeend',`<span class="sort-arrow">${state.sortDir==='asc'?'▲':'▼'}</span>`)});
+}
+function buildQS(){
+  const p=new URLSearchParams(),f=state.filters;
+  if(f.hostname)p.set('hostname',f.hostname);if(f.dataset)p.set('dataset',f.dataset);
+  if(f.log_level)p.set('log_level',f.log_level);if(f.event_id)p.set('event_id',f.event_id);
+  if(f.time_from)p.set('time_from',f.time_from);if(f.time_to)p.set('time_to',f.time_to);
+  if(f.search)p.set('search',f.search);if(f.flagged)p.set('flagged',f.flagged);
+  if(f.exclude_process)p.set('exclude_process',f.exclude_process);
+  if(f.exclude_eid)p.set('exclude_eid',f.exclude_eid);
+  p.set('page',state.page);p.set('page_size',state.pageSize);
+  p.set('sort_by',state.sortBy);p.set('sort_dir',state.sortDir);
+  return p.toString();
+}
+
+function levelBadge(l){if(!l)return'';const c=l.toLowerCase().startsWith('warn')?'warning':l.toLowerCase()==='information'?'info':l.toLowerCase();return`<span class="badge badge-${c}">${esc(l)}</span>`}
+function eidBadge(e,l){if(!e)return'';const c=EID_CAT(e),n=l||SYSMON[e]||'';return`<span class="eid-badge eid-${c}" title="${esc(n)}">${e}${n?': '+esc(n):''}</span>`}
+function flagTags(f){if(!f)return'';return f.split(',').map(x=>{x=x.trim();if(!x)return'';return`<span class="flag-tag${HIGH_FLAGS.has(x)?'':' low'}">${esc(x)}</span>`}).join('')}
+
+// --- Dashboard ---
+function renderDist(cid,data,max,colorFn,fkey){
+  const el=$(cid),h3=el.querySelector('h3').outerHTML;
+  const entries=Object.entries(data).slice(0,max||15);
+  if(!entries.length){el.innerHTML=h3+'<div style="color:var(--muted);font-size:11px;padding:4px">No data</div>';return}
+  const mv=Math.max(...entries.map(e=>typeof e[1]==='object'?e[1].count:e[1]));
+  let html=h3+'<div style="max-height:170px;overflow-y:auto">';
+  for(const[k,v]of entries){const cnt=typeof v==='object'?v.count:v;const pct=(cnt/mv)*100;const col=colorFn?colorFn(k):'var(--accent)';const dk=typeof v==='object'&&v.label?`${k}: ${v.label}`:k;html+=`<div class="bar-row" data-fkey="${fkey}" data-fval="${esc(k)}"><div class="bar-label" title="${esc(dk)}">${esc(dk)}</div><div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${col}"></div></div><div class="bar-count">${cnt.toLocaleString()}</div></div>`}
+  html+='</div>';el.innerHTML=html;
+  el.querySelectorAll('.bar-row').forEach(r=>r.addEventListener('click',()=>{state.filters[r.dataset.fkey]=r.dataset.fval;state.page=1;syncUI();fetchLogs()}));
+}
+function lvlCol(l){l=l.toLowerCase();return l==='error'?'var(--red)':l.startsWith('warn')?'var(--yellow)':l==='info'||l==='information'?'var(--green)':'var(--accent)'}
+function eidCol(i){const c=EID_CAT(i);return c==='process'?'var(--accent)':c==='network'?'var(--purple)':c==='file'?'var(--cyan)':c==='registry'?'var(--orange)':'var(--muted)'}
+
+let tlData=[];
+function renderTL(data){
+  tlData=data;const cv=$('#timeline-canvas'),r=cv.parentElement.getBoundingClientRect(),dpr=devicePixelRatio||1;
+  cv.width=r.width*dpr;cv.height=80*dpr;cv.style.width=r.width+'px';cv.style.height='80px';
+  const ctx=cv.getContext('2d');ctx.scale(dpr,dpr);const W=r.width,H=80;ctx.clearRect(0,0,W,H);
+  if(!data.length)return;const mx=Math.max(...data.map(d=>d.count)),bw=Math.max(1,(W-40)/data.length),pad=20;
+  ctx.fillStyle='#6b7194';ctx.font='9px monospace';ctx.textAlign='right';ctx.fillText(mx.toLocaleString(),pad-4,12);ctx.fillText('0',pad-4,H-14);
+  ctx.textAlign='center';const st=Math.max(1,Math.floor(data.length/8));
+  for(let i=0;i<data.length;i+=st){ctx.fillStyle='#6b7194';ctx.fillText(data[i].bucket.substring(11,16),pad+i*bw+bw/2,H-2)}
+  for(let i=0;i<data.length;i++){const d=data[i],h=(d.count/mx)*(H-30),x=pad+i*bw,y=H-16-h,int=d.count/mx;ctx.fillStyle=int>.8?'#ef4444':int>.5?'#eab308':'#3b82f6';ctx.fillRect(x,y,Math.max(1,bw-1),h)}
+}
+$('#timeline-canvas').addEventListener('click',e=>{if(!tlData.length)return;const r=e.target.getBoundingClientRect(),x=e.clientX-r.left,bw=(r.width-40)/tlData.length,i=Math.floor((x-20)/bw);if(i<0||i>=tlData.length)return;const b=tlData[i].bucket,d=new Date(b+':00Z'),fr=new Date(d.getTime()-5*6e4),to=new Date(d.getTime()+5*6e4);state.filters.time_from=fr.toISOString().slice(0,19);state.filters.time_to=to.toISOString().slice(0,19);state.page=1;syncUI();fetchLogs()});
+
+// --- Logs Table ---
+async function fetchLogs(){
+  state.loading=true;$('#log-tbody').innerHTML='<tr><td colspan="8" class="table-loading"><div class="spinner" style="display:inline-block;width:20px;height:20px;border-width:2px;vertical-align:middle"></div> Loading...</td></tr>';
+  try{const d=await api('/api/logs?'+buildQS());renderTable(d);renderPag(d)}catch(e){$('#log-tbody').innerHTML=`<tr><td colspan="8" style="color:var(--red);padding:12px">${esc(e.message)}</td></tr>`}finally{state.loading=false}
+}
+function renderTable(d){
+  const tb=$('#log-tbody'),s=(d.page-1)*d.page_size+1,e=s+d.results.length-1;
+  $('#table-info').innerHTML=d.total>0?`Showing <span>${s.toLocaleString()}-${e.toLocaleString()}</span> of <span>${d.total.toLocaleString()}</span>`:'No events match';
+  if(!d.results.length){tb.innerHTML='<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--muted)">No results</td></tr>';return}
+  const p=[];for(const r of d.results){p.push(`<tr data-id="${r.id}" data-proc="${esc(r.process_name)}" data-eid="${r.event_id}" class="${r.id===state.selectedId?' selected':''}${r.security_flags?' flagged-row':''}"><td class="col-ts">${esc(r.timestamp)}</td><td class="col-host">${esc(r.hostname)}</td><td class="col-ds" title="${esc(r.dataset)}">${esc(r.dataset?r.dataset.replace('windows.',''):'')}</td><td class="col-level">${levelBadge(r.log_level)}</td><td class="col-eid">${eidBadge(r.event_id,r.event_label)}</td><td class="col-proc" title="${esc(r.process_name)}">${esc(r.process_name)}</td><td class="col-flags">${flagTags(r.security_flags)}</td><td class="col-msg" title="${esc(r.message_preview)}">${esc(r.message_preview)}</td></tr>`)}
+  tb.innerHTML=p.join('');
+}
+function renderPag(d){
+  const el=$('#pagination'),{page,total_pages:tp}=d;if(tp<=1){el.innerHTML='';return}
+  let h=`<button ${page<=1?'disabled':''} data-pg="${page-1}">&laquo;</button>`;
+  const rng=[1];if(page>3)rng.push('...');for(let i=Math.max(2,page-1);i<=Math.min(tp-1,page+1);i++)rng.push(i);if(page<tp-2)rng.push('...');if(tp>1)rng.push(tp);
+  for(const p of rng)h+=p==='...'?'<span style="color:var(--muted);padding:0 4px">...</span>':`<button class="${p===page?'active':''}" data-pg="${p}">${p}</button>`;
+  h+=`<button ${page>=tp?'disabled':''} data-pg="${page+1}">&raquo;</button>`;el.innerHTML=h;
+}
+$('#pagination').addEventListener('click',e=>{const b=e.target.closest('button[data-pg]');if(!b||b.disabled)return;state.page=parseInt(b.dataset.pg);fetchLogs()});
+$('#log-tbody').addEventListener('click',e=>{const tr=e.target.closest('tr[data-id]');if(!tr)return;state.selectedId=parseInt(tr.dataset.id);$$('#log-tbody tr').forEach(r=>r.classList.remove('selected'));tr.classList.add('selected');showDetail(state.selectedId)});
+
+// Context menu for exclude
+$('#log-tbody').addEventListener('contextmenu',e=>{
+  const tr=e.target.closest('tr[data-id]');if(!tr)return;e.preventDefault();
+  const proc=tr.dataset.proc,eid=tr.dataset.eid,menu=$('#ctx-menu');
+  let h='';
+  if(proc)h+=`<div data-action="excl-proc" data-val="${esc(proc)}">Exclude process: ${esc(proc)}</div>`;
+  if(eid)h+=`<div data-action="excl-eid" data-val="${eid}">Exclude EID: ${eid} (${SYSMON[eid]||eid})</div>`;
+  if(!h)return;
+  menu.innerHTML=h;menu.style.display='block';menu.style.left=e.clientX+'px';menu.style.top=e.clientY+'px';
+});
+document.addEventListener('click',()=>$('#ctx-menu').style.display='none');
+$('#ctx-menu').addEventListener('click',e=>{
+  const d=e.target.closest('[data-action]');if(!d)return;
+  if(d.dataset.action==='excl-proc'){
+    const cur=$('#f-exclude-proc').value.trim();const vals=cur?cur.split(',').map(s=>s.trim()):[];
+    if(!vals.includes(d.dataset.val))vals.push(d.dataset.val);
+    $('#f-exclude-proc').value=vals.join(',');
+  }
+  if(d.dataset.action==='excl-eid'){
+    const cur=$('#f-exclude-eid').value.trim();const vals=cur?cur.split(',').map(s=>s.trim()):[];
+    if(!vals.includes(d.dataset.val))vals.push(d.dataset.val);
+    $('#f-exclude-eid').value=vals.join(',');
+  }
+  applyFilters();
+});
+
+// Column sort
+$$('#log-table th[data-col]').forEach(th=>th.addEventListener('click',()=>{const c=th.dataset.col;if(state.sortBy===c)state.sortDir=state.sortDir==='desc'?'asc':'desc';else{state.sortBy=c;state.sortDir=c==='timestamp'?'desc':'asc'}state.page=1;syncUI();fetchLogs()}));
+
+// --- Detail Panel ---
+async function showDetail(id){
+  const p=$('#detail-panel'),b=$('#detail-body');p.classList.add('open');b.innerHTML='<div style="color:var(--muted)">Loading...</div>';
+  try{
+    const d=await api(`/api/log/${id}`);let h='';
+    const sf=d._security_flags||[];
+    if(sf.length&&sf[0]){h+='<div class="detail-flags"><strong style="color:var(--red);font-size:11px;margin-right:4px">SECURITY FLAGS:</strong>';for(const f of sf)h+=`<span class="flag-tag${HIGH_FLAGS.has(f)?'':' low'}">${esc(f)}</span>`;h+='</div>'}
+    h+='<div class="detail-fields">';
+    const flds=[['Timestamp',d['@timestamp']],['Host',d.host?.hostname],['Dataset',d.data_stream?.dataset],['Log Level',d['log.level']||d.log?.level],['Agent',d.agent?.name]];
+    const wl=d.winlog;if(wl){flds.push(['Event ID',wl.event_id+(SYSMON[wl.event_id]?` (${SYSMON[wl.event_id]})`:' ')]);flds.push(['Channel',wl.channel]);if(wl.task)flds.push(['Task',wl.task]);
+      const ed=wl.event_data;if(ed){for(const[l,k,hl]of[['Image','Image',1],['CommandLine','CommandLine',1],['ParentImage','ParentImage',1],['ParentCommandLine','ParentCommandLine',1],['SourceImage','SourceImage',1],['TargetImage','TargetImage',1],['Source IP','SourceIp',1],['Dest IP','DestinationIp',1],['Dest Port','DestinationPort',1],['Dest Host','DestinationHostname',1],['User','User',0],['Source User','SourceUser',0],['Target User','TargetUser',0],['Hashes','Hashes',1],['GrantedAccess','GrantedAccess',1],['CallTrace','CallTrace',1],['DNS Query','QueryName',1],['DNS Result','QueryResults',1],['LogonType','LogonType',1],['TargetUserName','TargetUserName',1],['WorkstationName','WorkstationName',0]])if(ed[k])flds.push([l,ed[k],hl])}}
+    if(d.process){if(d.process.name)flds.push(['Process',d.process.name]);if(d.process.executable)flds.push(['Executable',d.process.executable,1]);if(d.process.pid)flds.push(['PID',d.process.pid])}
+    if(d.user){const u=typeof d.user==='object'?`${d.user.domain||''}\\${d.user.name||''}`:d.user;flds.push(['User',u])}
+    for(const[k,v,hl]of flds){if(v===undefined||v===null||v==='')continue;h+=`<div class="detail-field"><div class="key">${esc(k)}</div><div class="val${hl?' highlight':''}">${esc(String(v))}</div></div>`}
+    if(d.message){h+=`</div><div style="margin-top:8px"><div class="key" style="color:var(--muted);font-size:11px;margin-bottom:4px">MESSAGE</div><pre style="background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:8px;font-size:11px;white-space:pre-wrap;word-break:break-all;max-height:150px;overflow:auto">${esc(d.message)}</pre></div>`}else h+='</div>';
+    h+=`<details style="margin-top:12px"><summary style="cursor:pointer;color:var(--muted);font-size:11px">RAW JSON</summary><div id="detail-json">${syntaxHL(JSON.stringify(d,null,2))}</div></details>`;
+    b.innerHTML=h;
+  }catch(e){b.innerHTML=`<div style="color:var(--red)">${esc(e.message)}</div>`}
+}
+function syntaxHL(j){return j.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"([^"\\]*(\\.[^"\\]*)*)"\s*:/g,'<span class="json-key">"$1"</span>:').replace(/"([^"\\]*(\\.[^"\\]*)*)"/g,'<span class="json-str">"$1"</span>').replace(/\b(\d+\.?\d*)\b/g,'<span class="json-num">$1</span>').replace(/\b(true|false)\b/g,'<span class="json-bool">$1</span>').replace(/\bnull\b/g,'<span class="json-null">null</span>')}
+
+// --- Beaconing View ---
+async function loadBeaconing(){
+  const proc=$('#b-proc').value.trim(),dst=$('#b-dst').value.trim(),min=$('#b-min').value;
+  const p=new URLSearchParams();if(proc)p.set('process_image',proc);if(dst)p.set('dst_ip',dst);p.set('min_count',min);
+  $('#beacon-tbody').innerHTML='<tr><td colspan="9" class="table-loading">Analyzing...</td></tr>';
+  try{
+    const d=await api('/api/beaconing?'+p);
+    if(!d.results.length){$('#beacon-tbody').innerHTML='<tr><td colspan="9" style="text-align:center;padding:20px;color:var(--muted)">No beaconing patterns found</td></tr>';return}
+    const rows=d.results.map(r=>{
+      const sc=r.score>50?'score-high':r.score>10?'score-med':'score-low';
+      return`<tr data-proc="${esc(r.process_image)}" data-dst="${esc(r.dst_ip)}" data-port="${r.dst_port}"><td title="${esc(r.process_image)}">${esc(r.process_image.split('\\').pop())}</td><td>${esc(r.dst_ip)}</td><td>${r.dst_port}</td><td>${r.count}</td><td>${r.avg_interval}</td><td>${r.jitter}</td><td class="${sc}">${r.score}</td><td>${esc(r.first_seen?.substring(0,19)||'')}</td><td>${esc(r.last_seen?.substring(0,19)||'')}</td></tr>`});
+    $('#beacon-tbody').innerHTML=rows.join('');
+  }catch(e){$('#beacon-tbody').innerHTML=`<tr><td colspan="9" style="color:var(--red)">${esc(e.message)}</td></tr>`}
+}
+$('#btn-beacon-load').addEventListener('click',loadBeaconing);
+
+$('#beacon-tbody').addEventListener('click',async e=>{
+  const tr=e.target.closest('tr[data-proc]');if(!tr)return;
+  const p=new URLSearchParams({process_image:tr.dataset.proc,dst_ip:tr.dataset.dst,dst_port:tr.dataset.port});
+  const det=$('#beacon-detail');det.style.display='block';
+  try{
+    const d=await api('/api/beaconing/timeline?'+p);
+    const cv=$('#beacon-chart'),rect=cv.parentElement.getBoundingClientRect(),dpr=devicePixelRatio||1;
+    cv.width=rect.width*dpr;cv.height=120*dpr;cv.style.width=rect.width+'px';cv.style.height='120px';
+    const ctx=cv.getContext('2d');ctx.scale(dpr,dpr);const W=rect.width,H=120;ctx.clearRect(0,0,W,H);
+    if(!d.timestamps.length)return;
+    const ts=d.timestamps.map(t=>new Date(t).getTime()),mn=Math.min(...ts),mx=Math.max(...ts),rng=mx-mn||1;
+    // Draw dots
+    ctx.fillStyle='#3b82f6';for(const t of ts){const x=20+(t-mn)/rng*(W-40);ctx.beginPath();ctx.arc(x,40,3,0,Math.PI*2);ctx.fill()}
+    // Draw interval bars
+    if(d.intervals.length){const mxI=Math.max(...d.intervals);ctx.fillStyle='#6b7194';ctx.font='9px monospace';ctx.textAlign='center';
+      for(let i=0;i<d.intervals.length;i++){const x=20+(ts[i+1]-mn)/rng*(W-40);const h=(d.intervals[i]/mxI)*50;ctx.fillStyle=d.intervals[i]<(mxI*0.3)?'#22c55e':'#6b7194';ctx.fillRect(x-1,110-h,2,h)}}
+    // Labels
+    ctx.fillStyle='#6b7194';ctx.font='9px monospace';ctx.textAlign='left';ctx.fillText(d.timestamps[0]?.substring(11,19)||'',20,H-2);ctx.textAlign='right';ctx.fillText(d.timestamps[d.timestamps.length-1]?.substring(11,19)||'',W-20,H-2);
+    // Stats
+    const avgI=d.intervals.length?d.intervals.reduce((a,b)=>a+b,0)/d.intervals.length:0;
+    const minI=d.intervals.length?Math.min(...d.intervals):0;const maxI=d.intervals.length?Math.max(...d.intervals):0;
+    $('#beacon-stats').innerHTML=`<strong>${d.timestamps.length}</strong> connections | Avg interval: <strong>${avgI.toFixed(1)}s</strong> | Min: ${minI.toFixed(1)}s | Max: ${maxI.toFixed(1)}s`;
+  }catch(ex){det.innerHTML=`<div style="color:var(--red)">${esc(ex.message)}</div>`}
+});
+
+// --- Lateral Movement View ---
+async function loadLateral(){
+  const lt=$('#l-type').value,user=$('#l-user').value.trim();
+  const p=new URLSearchParams();if(lt)p.set('logon_type',lt);if(user)p.set('user',user);
+  $('#lateral-tbody').innerHTML='<tr><td colspan="7" class="table-loading">Loading...</td></tr>';
+  try{
+    const[edges,timeline]=await Promise.all([api('/api/lateral?'+p),api('/api/lateral/timeline?'+p)]);
+    if(!edges.edges.length){$('#lateral-tbody').innerHTML='<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--muted)">No logon events found</td></tr>';$('#lateral-events').innerHTML='';return}
+    const rows=edges.edges.map(e=>{const ltc=`lt-${e.logon_type}`;return`<tr><td title="${esc(e.source_ip)}">${esc(e.source_host)}</td><td>${esc(e.target_host)}</td><td>${esc(e.target_user)}</td><td class="${ltc}">${e.logon_type}: ${esc(e.logon_type_label)}</td><td>${e.count}</td><td>${esc(e.first_seen?.substring(0,19)||'')}</td><td>${esc(e.last_seen?.substring(0,19)||'')}</td></tr>`});
+    $('#lateral-tbody').innerHTML=rows.join('');
+    // Timeline
+    if(timeline.events.length){
+      const evts=timeline.events.map(e=>`<div class="lat-event"><span class="lat-ts">${esc(e.timestamp?.substring(0,19)||'')}</span><span>${esc(e.source)}</span><span class="lat-arrow">&#8594;</span><span>${esc(e.target)}</span><span class="lt-${e.logon_type}">[${e.logon_type}: ${esc(e.logon_type_label)}]</span><span>${esc(e.user)}</span></div>`);
+      $('#lateral-events').innerHTML=evts.join('');
+    }else{$('#lateral-events').innerHTML='<div style="color:var(--muted)">No timeline events</div>'}
+  }catch(e){$('#lateral-tbody').innerHTML=`<tr><td colspan="7" style="color:var(--red)">${esc(e.message)}</td></tr>`}
+}
+$('#btn-lateral-load').addEventListener('click',loadLateral);
+
+// --- Process Tree View ---
+const ACT_LABELS={network:'NET',dns:'DNS',file_create:'FILE',process_access:'PROC_ACCESS',remote_thread:'REMOTE_THREAD',pipe:'PIPE',terminated:'TERMINATED'};
+
+async function searchProcesses(){
+  const host=$('#pt-host').value,search=$('#pt-search').value.trim();
+  if(!host&&!search){$('#ptree-results').innerHTML='<div style="color:var(--muted);padding:8px">Enter a hostname and/or search term</div>';return}
+  const p=new URLSearchParams();if(host)p.set('hostname',host);
+  if(search){p.set('image',search);/* also try commandline */}
+  $('#ptree-results').innerHTML='<div style="color:var(--muted);padding:8px">Searching...</div>';
+  try{
+    // Search by image first, then commandline
+    let d=await api('/api/process/search?'+p);
+    if(!d.results.length&&search){const p2=new URLSearchParams();if(host)p2.set('hostname',host);p2.set('commandline',search);d=await api('/api/process/search?'+p2)}
+    if(!d.results.length){$('#ptree-results').innerHTML='<div style="color:var(--muted);padding:8px">No processes found</div>';return}
+    let h='';for(const r of d.results){
+      h+=`<div class="ptree-result" data-guid="${esc(r.process_guid)}" data-host="${esc(r.hostname)}"><span class="pr-host">${esc(r.hostname)}</span><span class="pr-img" title="${esc(r.image)}">${esc(r.image?.split('\\').pop()||'')} PID:${r.pid}</span><span class="pr-cmd" title="${esc(r.commandline)}">${esc(r.commandline)}</span><span class="pt-ts">${esc(r.timestamp?.substring(0,19)||'')}</span></div>`}
+    $('#ptree-results').innerHTML=h;
+    $$('.ptree-result').forEach(el=>el.addEventListener('click',()=>loadProcessTree(el.dataset.host,el.dataset.guid)));
+  }catch(e){$('#ptree-results').innerHTML=`<div style="color:var(--red)">${esc(e.message)}</div>`}
+}
+
+async function loadProcessTree(hostname,guid){
+  $('#ptree-container').innerHTML='<div style="color:var(--muted);padding:12px"><div class="spinner" style="display:inline-block;width:20px;height:20px;border-width:2px;vertical-align:middle"></div> Building process tree...</div>';
+  try{
+    const d=await api(`/api/process/tree?hostname=${encodeURIComponent(hostname)}&process_guid=${encodeURIComponent(guid)}`);
+    if(!d.tree){$('#ptree-container').innerHTML='<div style="color:var(--red)">No tree data</div>';return}
+    let html='';
+    // Show parent context
+    if(d.parent){
+      const p=d.parent;const pImg=(p.image||'').split('\\').pop()||'?';
+      html+=`<div style="padding:4px 8px;margin-bottom:4px;color:var(--muted);font-size:12px;border-left:2px solid var(--border);margin-left:4px">`;
+      html+=`<span style="color:var(--accent)">${esc(pImg)}</span> PID:${p.pid} <span style="color:var(--muted);font-size:11px">${esc(p.commandline||'')}</span>`;
+      if(p.user) html+=` <span style="color:var(--cyan)">[${esc(p.user)}]</span>`;
+      html+=` <span style="font-size:10px">${esc(p.timestamp?.substring(11,19)||'')}</span>`;
+      html+=`</div>`;
+    }
+    html+=renderTreeNode(d.tree,true);
+    $('#ptree-container').innerHTML=html;
+    wireTreeHandlers();
+  }catch(e){$('#ptree-container').innerHTML=`<div style="color:var(--red)">${esc(e.message)}</div>`}
+}
+
+function renderTreeNode(node,isRoot){
+  const imgName=(node.image||'').split('\\').pop()||'?';
+  const tgtCls=node.is_target?' target':'';
+  const hasTL=node.timeline&&node.timeline.length>0;
+  let h=`<div class="pt-node${isRoot?' root':''}">`;
+  h+=`<div class="pt-header${tgtCls}" data-log-id="${node.log_id||''}" data-guid="${esc(node.process_guid||'')}" data-host="${esc(node.hostname||'')}">`;
+  h+=hasTL?`<span class="pt-toggle">▼</span>`:`<span class="pt-toggle" style="opacity:.3">·</span>`;
+  h+=`<span class="pt-image">${esc(imgName)}</span>`;
+  h+=`<span class="pt-pid">PID:${node.pid||'?'}</span>`;
+  if(node.commandline)h+=`<span class="pt-cmd" title="${esc(node.commandline)}">${esc(node.commandline)}</span>`;
+  if(node.user)h+=`<span class="pt-user">[${esc(node.user)}]</span>`;
+  h+=`<span class="pt-ts">${esc(node.timestamp?.substring(11,19)||'')}</span>`;
+  if(node.total_activities)h+=`<span style="color:var(--muted);font-size:10px;margin-left:4px">(${node.total_activities.toLocaleString()} activities)</span>`;
+  h+=`</div>`;
+  h+=`<div class="pt-children">`;
+  if(node.timeline){
+    for(const entry of node.timeline){
+      if(entry.type==='activity'){
+        const badge=ACT_LABELS[entry.action]||entry.action;
+        const cls='act-'+(entry.action||'other');
+        if(entry.count&&entry.count>1){
+          // Grouped/collapsed activity
+          const gid='g'+Math.random().toString(36).substr(2,6);
+          h+=`<div class="pt-act-group" data-gid="${gid}">`;
+          h+=`<div class="pt-activity pt-act-group-header" data-expand="${gid}" style="cursor:pointer">`;
+          h+=`<span class="pt-act-ts">${esc(entry.timestamp?.substring(11,19)||'')}</span>`;
+          h+=`<span class="pt-act-badge ${cls}">${badge}</span>`;
+          h+=`<span class="pt-act-summary" title="${esc(entry.summary||'')}">${esc(entry.summary||'')}</span>`;
+          h+=`<span style="color:var(--red);font-weight:600;font-size:11px;margin-left:6px">x${entry.count.toLocaleString()}</span>`;
+          h+=`<span style="color:var(--muted);font-size:10px;margin-left:4px">${esc(entry.timestamp?.substring(11,19)||'')} — ${esc(entry.last_timestamp?.substring(11,19)||'')}</span>`;
+          h+=`<span style="color:var(--muted);font-size:10px;margin-left:4px">▶ expand</span>`;
+          h+=`</div>`;
+          h+=`<div class="pt-act-group-body" id="${gid}" style="display:none;max-height:300px;overflow:auto;border-left:2px solid var(--border);margin-left:24px;padding-left:8px">`;
+          h+=`<div class="pt-activity" data-log-id="${entry.log_id||''}"><span class="pt-act-ts">first: ${esc(entry.timestamp?.substring(11,19)||'')}</span><span class="pt-act-badge ${cls}">${badge}</span><span class="pt-act-summary">${esc(entry.summary||'')}</span></div>`;
+          h+=`<div class="pt-activity" data-log-id="${entry.last_log_id||''}"><span class="pt-act-ts">last: ${esc(entry.last_timestamp?.substring(11,19)||'')}</span><span class="pt-act-badge ${cls}">${badge}</span><span class="pt-act-summary">${esc(entry.summary||'')}</span></div>`;
+          h+=`</div></div>`;
+        }else{
+          // Single activity
+          h+=`<div class="pt-activity" data-log-id="${entry.log_id||''}">`;
+          h+=`<span class="pt-act-ts">${esc(entry.timestamp?.substring(11,19)||'')}</span>`;
+          h+=`<span class="pt-act-badge ${cls}">${badge}</span>`;
+          h+=`<span class="pt-act-summary" title="${esc(entry.summary||'')}">${esc(entry.summary||'')}</span>`;
+          h+=`</div>`;
+        }
+      }else if(entry.type==='child'&&entry.node){
+        h+=renderTreeNode(entry.node,false);
+      }
+    }
+  }
+  h+=`</div></div>`;
+  return h;
+}
+
+function wireTreeHandlers(){
+  // Use event delegation on the container
+  const container=$('#ptree-container');
+  container.onclick=async e=>{
+    // Group expand/collapse
+    const grpHdr=e.target.closest('[data-expand]');
+    if(grpHdr){
+      const gid=grpHdr.dataset.expand;
+      const body=document.getElementById(gid);
+      if(body){const vis=body.style.display!=='none';body.style.display=vis?'none':'';
+        const lbl=grpHdr.querySelector('span:last-child');if(lbl)lbl.textContent=vis?'▶ expand':'▼ collapse'}
+      return;
+    }
+    // Activity click -> detail
+    const act=e.target.closest('.pt-activity[data-log-id]');
+    if(act&&act.dataset.logId&&!act.dataset.expand){showDetail(parseInt(act.dataset.logId));return}
+    // Header click
+    const hdr=e.target.closest('.pt-header');
+    if(!hdr)return;
+    const toggle=e.target.closest('.pt-toggle');
+    if(toggle){
+      const nodeDiv=hdr.parentElement;
+      const ch=nodeDiv.querySelector(':scope > .pt-children');
+      if(!ch)return;
+      // Check if this is a shallow node that needs loading
+      if(ch.children.length===0&&hdr.dataset.guid&&hdr.dataset.host){
+        toggle.textContent='...';
+        try{
+          const d=await api(`/api/process/tree?hostname=${encodeURIComponent(hdr.dataset.host)}&process_guid=${encodeURIComponent(hdr.dataset.guid)}&max_activity=200`);
+          if(d.tree&&d.tree.timeline){
+            let html='';
+            for(const entry of d.tree.timeline){
+              if(entry.type==='activity'){
+                const badge=ACT_LABELS[entry.action]||entry.action;
+                const cls='act-'+(entry.action||'other');
+                html+=`<div class="pt-activity" data-log-id="${entry.log_id||''}"><span class="pt-act-ts">${esc(entry.timestamp?.substring(11,19)||'')}</span><span class="pt-act-badge ${cls}">${badge}</span><span class="pt-act-summary" title="${esc(entry.summary||'')}">${esc(entry.summary||'')}</span></div>`;
+              }else if(entry.type==='child'&&entry.node){
+                html+=renderTreeNode(entry.node,false);
+              }
+            }
+            if(d.tree.activity_truncated){
+              html+=`<div class="pt-activity" style="color:var(--muted);font-style:italic">... ${d.tree.activity_truncated.toLocaleString()} total activities</div>`;
+            }
+            ch.innerHTML=html;
+          }
+        }catch(ex){ch.innerHTML=`<div style="color:var(--red);padding:4px">${esc(ex.message)}</div>`}
+        ch.style.display='';
+        toggle.textContent='▼';
+        return;
+      }
+      const vis=ch.style.display!=='none';
+      ch.style.display=vis?'none':'';
+      toggle.textContent=vis?'▶':'▼';
+    }else if(hdr.dataset.logId){
+      showDetail(parseInt(hdr.dataset.logId));
+    }
+  };
+}
+
+$('#btn-ptree-search').addEventListener('click',searchProcesses);
+$('#pt-search').addEventListener('keydown',e=>{if(e.key==='Enter')searchProcesses()});
+
+// --- Tab switching ---
+$$('.tab-btn').forEach(btn=>btn.addEventListener('click',()=>{
+  $$('.tab-btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');
+  $$('.view-panel').forEach(v=>v.classList.remove('active'));$('#'+btn.dataset.view).classList.add('active');
+  // Hide main filter bar and dashboard on non-Logs tabs
+  const isLogs = btn.dataset.view === 'logs-view';
+  $('#filters').style.display = isLogs ? '' : 'none';
+  $('#dashboard').style.display = isLogs ? '' : 'none';
+}));
+
+// --- Event Handlers ---
+function applyFilters(){state.filters=readFiltersFromUI();state.page=1;syncUI();fetchLogs()}
+function resetFilters(){state.filters={};state.page=1;state.sortBy='timestamp';state.sortDir='desc';syncUI();fetchLogs()}
+$('#btn-apply').addEventListener('click',applyFilters);
+$('#btn-reset').addEventListener('click',resetFilters);
+$('#f-search').addEventListener('keydown',e=>{if(e.key==='Enter')applyFilters()});
+$('#f-exclude-proc').addEventListener('keydown',e=>{if(e.key==='Enter')applyFilters()});
+$('#f-exclude-eid').addEventListener('keydown',e=>{if(e.key==='Enter')applyFilters()});
+['#f-hostname','#f-dataset','#f-level','#f-eid'].forEach(s=>$(s).addEventListener('change',applyFilters));
+$('#detail-close').addEventListener('click',()=>{$('#detail-panel').classList.remove('open');state.selectedId=null});
+$('#toggle-dash').addEventListener('click',()=>{$('#dashboard').classList.toggle('collapsed');setTimeout(()=>{if(state.stats)renderTL(state.stats.timeline)},350)});
+$('#page-size').addEventListener('change',e=>{state.pageSize=parseInt(e.target.value);state.page=1;fetchLogs()});
+
+$$('.qf').forEach(btn=>btn.addEventListener('click',()=>{
+  const was=btn.classList.contains('qf-active');
+  if(btn.dataset.eid){$$('.qf[data-eid]').forEach(b=>b.classList.remove('qf-active'));if(!was){btn.classList.add('qf-active');state.filters.event_id=btn.dataset.eid;$('#f-eid').value=btn.dataset.eid}else{delete state.filters.event_id;$('#f-eid').value=''}}
+  if(btn.dataset.level){$$('.qf[data-level]').forEach(b=>b.classList.remove('qf-active'));if(!was){btn.classList.add('qf-active');state.filters.log_level=btn.dataset.level;$('#f-level').value=btn.dataset.level}else{delete state.filters.log_level;$('#f-level').value=''}}
+  if(btn.dataset.flagged){if(!was){btn.classList.add('qf-active');state.filters.flagged=btn.dataset.flagged}else{btn.classList.remove('qf-active');delete state.filters.flagged}}
+  state.page=1;fetchLogs();
+}));
+$('#btn-export').addEventListener('click',()=>window.open('/api/export?'+buildQS(),'_blank'));
+
+document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;if(e.key==='Escape'){$('#detail-panel').classList.remove('open');state.selectedId=null}if(e.key==='ArrowLeft'&&state.page>1){state.page--;fetchLogs()}if(e.key==='ArrowRight'){state.page++;fetchLogs()}});
+window.addEventListener('resize',()=>{if(state.stats)renderTL(state.stats.timeline)});
+
+// --- Init ---
+async function init(){
+  setLoading(true,'Loading SIEM data...');
+  try{
+    const[stats,opts]=await Promise.all([api('/api/stats'),api('/api/filter_options')]);
+    state.stats=stats;
+    $('#header-stats').innerHTML=`<span>${stats.total_events.toLocaleString()}</span> events | <span class="flagged-count">${stats.flagged_count.toLocaleString()} flagged</span> | ${stats.net_events.toLocaleString()} net | ${stats.logon_events.toLocaleString()} logon | ${stats.time_range.min?.substring(0,19)||'?'} to ${stats.time_range.max?.substring(0,19)||'?'}`;
+    const addO=(s,items,fn)=>{const f=document.createDocumentFragment();for(const i of items){const o=document.createElement('option');o.value=i;o.textContent=fn?fn(i):i;f.appendChild(o)}$(s).appendChild(f)};
+    addO('#f-hostname',opts.hostnames);addO('#f-dataset',opts.datasets);addO('#f-level',opts.log_levels);
+    addO('#f-eid',opts.event_ids,e=>{const l=opts.sysmon_labels[e]||'';return l?`${e}: ${l}`:e});
+    addO('#pt-host',opts.hostnames);
+    renderTL(stats.timeline);
+    renderDist('#dash-hosts',stats.by_hostname,15,()=>'var(--accent)','hostname');
+    renderDist('#dash-datasets',stats.by_dataset,10,()=>'var(--cyan)','dataset');
+    renderDist('#dash-levels',stats.by_log_level,10,lvlCol,'log_level');
+    renderDist('#dash-eids',stats.by_event_id,15,eidCol,'event_id');
+    renderDist('#dash-flags',stats.by_flag,20,k=>HIGH_FLAGS.has(k)?'var(--red)':'var(--yellow)','flagged');
+    syncUI();await fetchLogs();setLoading(false);
+  }catch(e){setLoading(true,`Error: ${e.message}. Is the server running?`)}
+}
+init();
+</script>
+</body>
+</html>
